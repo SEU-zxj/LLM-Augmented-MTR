@@ -517,24 +517,7 @@ class MTRDecoder(nn.Module):
 
         return pred_scores_final, pred_trajs_final
 
-    def forward(self, batch_dict):
-        input_dict = batch_dict['input_dict']
-        obj_feature, obj_mask, obj_pos = batch_dict['obj_feature'], batch_dict['obj_mask'], batch_dict['obj_pos']
-        map_feature, map_mask, map_pos = batch_dict['map_feature'], batch_dict['map_mask'], batch_dict['map_pos']
-        center_objects_feature = batch_dict['center_objects_feature']
-        num_center_objects, num_objects, _ = obj_feature.shape
-        num_polylines = map_feature.shape[1]
-
-        # input projection
-        center_objects_feature = self.in_proj_center_obj(center_objects_feature)
-        obj_feature_valid = self.in_proj_obj(obj_feature[obj_mask])
-        obj_feature = obj_feature.new_zeros(num_center_objects, num_objects, obj_feature_valid.shape[-1])
-        obj_feature[obj_mask] = obj_feature_valid
-
-        map_feature_valid = self.in_proj_map(map_feature[map_mask])
-        map_feature = map_feature.new_zeros(num_center_objects, num_polylines, map_feature_valid.shape[-1])
-        map_feature[map_mask] = map_feature_valid
-        
+    def encode_context(self, input_dict):
         context_info = None
         if self.model_cfg.LOAD_CONTEXT_DATA:
             # shape (#agent, #window_size, [8|4|5])
@@ -553,6 +536,28 @@ class MTRDecoder(nn.Module):
             context_info = self.context_proj_layer(context_info)
             # (#agent, #query, D)
             context_info = context_info.view(num_of_agent, num_of_query, -1)
+
+        return context_info
+
+    def forward(self, batch_dict):
+        input_dict = batch_dict['input_dict']
+        obj_feature, obj_mask, obj_pos = batch_dict['obj_feature'], batch_dict['obj_mask'], batch_dict['obj_pos']
+        map_feature, map_mask, map_pos = batch_dict['map_feature'], batch_dict['map_mask'], batch_dict['map_pos']
+        center_objects_feature = batch_dict['center_objects_feature']
+        num_center_objects, num_objects, _ = obj_feature.shape
+        num_polylines = map_feature.shape[1]
+
+        # input projection
+        center_objects_feature = self.in_proj_center_obj(center_objects_feature)
+        obj_feature_valid = self.in_proj_obj(obj_feature[obj_mask])
+        obj_feature = obj_feature.new_zeros(num_center_objects, num_objects, obj_feature_valid.shape[-1])
+        obj_feature[obj_mask] = obj_feature_valid
+
+        map_feature_valid = self.in_proj_map(map_feature[map_mask])
+        map_feature = map_feature.new_zeros(num_center_objects, num_polylines, map_feature_valid.shape[-1])
+        map_feature[map_mask] = map_feature_valid
+
+        context_info = self.encode_context(input_dict)
 
         # dense future prediction
         obj_feature, pred_dense_future_trajs = self.apply_dense_future_prediction(

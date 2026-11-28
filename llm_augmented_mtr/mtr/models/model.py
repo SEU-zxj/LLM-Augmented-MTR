@@ -81,8 +81,17 @@ class MotionTransformer(nn.Module):
 
         logger.info('==> Loading parameters from checkpoint %s to %s' % (filename, 'CPU' if to_cpu else 'GPU'))
         loc_type = torch.device('cpu') if to_cpu else None
-        checkpoint = torch.load(filename, map_location=loc_type)
+        strict_legacy = getattr(getattr(self, 'motion_decoder', None), 'requires_strict_checkpoint', False)
+        load_options = dict(map_location=loc_type)
+        if strict_legacy:
+            load_options['weights_only'] = True
+        checkpoint = torch.load(filename, **load_options)
         model_state_disk = checkpoint['model_state']
+
+        if strict_legacy:
+            self.load_state_dict(model_state_disk, strict=True)
+            logger.info('Legacy candidate strictly loaded all %d model-state tensors' % len(model_state_disk))
+            return checkpoint.get('it', 0.0), checkpoint.get('epoch', -1)
 
         version = checkpoint.get("version", None)
         if version is not None:

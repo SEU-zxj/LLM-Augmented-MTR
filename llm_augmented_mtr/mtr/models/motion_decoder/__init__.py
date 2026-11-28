@@ -5,9 +5,11 @@
 
 
 from .mtr_decoder import MTRDecoder
+from .legacy_intention_decoder import LegacyIntentionMTRDecoder
 
 
 __all__ = {
+    'LegacyIntentionMTRDecoder': LegacyIntentionMTRDecoder,
     'MTRDecoder': MTRDecoder
 }
 

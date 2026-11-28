@@ -34,27 +34,84 @@ def main():
     from mtr.config import cfg, cfg_from_yaml_file
     from mtr.models.model import MotionTransformer
     from legacy_reconstruction.hint_candidate import LegacyHintCandidate
-    cfg_from_yaml_file(str(root / 'llm_augmented_mtr/tools/cfgs/waymo/mtr+20_percent_data_llm_augmented.yaml'), cfg)
+    cfg_from_yaml_file(str(root / 'llm_augmented_mtr/tools/cfgs/waymo/mtr+20_percent_data_legacy_candidate.yaml'), cfg)
     cfg.MODEL.GENERATE_EMBEDDING = False
     cfg.MODEL.MOTION_DECODER.LOAD_CONTEXT_DATA = True
+    cfg.MODEL.MOTION_DECODER.LEGACY_NHEAD = args.nhead_assumption
     with patch.object(torch.Tensor, 'cuda', lambda value, *a, **kw: value):
         model = MotionTransformer(cfg.MODEL).cpu()
-    # Replace just the current-context modules with checkpoint-shaped legacy ones.
-    # No recovered integration/forward is claimed or invoked here.
-    del model.motion_decoder.context_proj_layer
     hint = LegacyHintCandidate(nhead=args.nhead_assumption, activation='relu',
                               norm_first=False, dropout=.1, layer_norm_eps=1e-5)
-    model.motion_decoder.intention_hint_hand_encode_align_layer = hint.intention_hint_hand_encode_align_layer
-    model.motion_decoder.intention_hint_decoder = hint.intention_hint_decoder
     checkpoint = torch.load(args.checkpoint, map_location='cpu', weights_only=True)
     state = checkpoint['model_state']
     loaded = model.load_state_dict(state, strict=True)
-    report = dict(scope='full_parameter_layout_only',checkpoint_tensors=len(state),
+    # Exercise the actual public loader's strict legacy path as well.
+    import logging
+    logger = logging.getLogger('legacy_candidate_check')
+    model.load_params_from_file(str(args.checkpoint), logger, to_cpu=True)
+    bad_state = dict(state)
+    bad_state.pop(next(iter(bad_state)))
+    rejected_missing = False
+    with patch.object(torch, 'load', return_value={'model_state': bad_state}):
+        try:
+            model.load_params_from_file(str(args.checkpoint), logger, to_cpu=True)
+        except RuntimeError:
+            rejected_missing = True
+    assert rejected_missing, 'Legacy loader must never accept missing parameters'
+    torch.set_num_threads(2)
+    model.eval()
+    weights = torch.zeros(2, 4, 8)
+    weights[0, 0, [1, 4, 6]] = torch.tensor([3., 2., 1.])
+    weights[1, 0, 5] = 1.
+    batch = {'track_intentions': weights,
+             'center_objects_type': ['TYPE_VEHICLE', 'TYPE_PEDESTRIAN']}
+    with torch.no_grad():
+        context = model.motion_decoder.encode_context(batch)
+        again = model.motion_decoder.encode_context(batch)
+    assert tuple(context.shape) == (2, 64, 512)
+    assert torch.isfinite(context).all() and torch.equal(context, again)
+    # Empty/negative retrieval inputs fail before inference, without GT fallback.
+    for invalid in (torch.zeros_like(weights), -torch.ones_like(weights)):
+        try:
+            model.motion_decoder.encode_context(dict(batch, track_intentions=invalid))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Invalid intent input was accepted')
+    # The original decoder still takes the same 17D path after hook extraction.
+    import copy
+    normal_cfg = copy.deepcopy(cfg.MODEL)
+    normal_cfg.MOTION_DECODER.NAME = 'MTRDecoder'
+    with patch.object(torch.Tensor, 'cuda', lambda value, *a, **kw: value):
+        normal = MotionTransformer(normal_cfg).cpu().eval()
+    normal_input = dict(track_intentions=weights,
+                        track_affordances=torch.zeros(2,4,4),
+                        track_scenarios=torch.zeros(2,4,5))
+    with torch.no_grad():
+        adapted = normal.motion_decoder.encode_context(normal_input)
+        original_formula = torch.cat([normal_input[k] for k in (
+            'track_intentions','track_affordances','track_scenarios')],dim=-1)
+        original_formula = original_formula.repeat(1,16,1).view(128,17)
+        expected = normal.motion_decoder.context_proj_layer(original_formula).view(2,64,512)
+    assert torch.equal(adapted, expected), 'Original context projection path changed'
+    rejected_wrong_decoder = False
+    try:
+        normal.load_params_from_file(str(args.checkpoint), logger, to_cpu=True)
+    except RuntimeError as exc:
+        rejected_wrong_decoder = 'Legacy intention-hint checkpoint' in str(exc)
+    assert rejected_wrong_decoder
+    report = dict(scope='production_legacy_factory_loader_and_context_adapter',checkpoint_tensors=len(state),
         model_tensors=len(model.state_dict()),missing_keys=loaded.missing_keys,
         unexpected_keys=loaded.unexpected_keys,
-        actual_shapes_match=True,full_forward_ran=False,waymo_evaluation_ran=False,
+        actual_shapes_match=True,public_strict_loader_tested=True,
+        missing_parameter_rejected=rejected_missing,
+        original_decoder_context_unchanged=True,wrong_decoder_rejected=True,context_adapter_output=list(context.shape),
+        context_adapter_finite=True,context_adapter_repeat_equal=True,
+        full_forward_ran=False,waymo_evaluation_ran=False,
         constructor_only_cuda_stubs=True,
-        assumptions=hint.assumptions,
+        assumptions=dict(hint.assumptions, query_seed=cfg.MODEL.MOTION_DECODER.LEGACY_QUERY_SEED,
+                         memory_repeat=cfg.MODEL.MOTION_DECODER.LEGACY_MEMORY_REPEAT,
+                         retrieval_rank=cfg.MODEL.MOTION_DECODER.LEGACY_RETRIEVAL_RANK),
         limitations=['All parameters matching does not verify the legacy forward graph.',
                      'CUDA operators were not compiled or executed.',
                      'Original hand-coded input semantics and evaluation data must be verified separately.'])
