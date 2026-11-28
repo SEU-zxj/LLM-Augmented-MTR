@@ -100,6 +100,11 @@ The LLM Integration module is inspired by [CogBERT](https://github.com/PosoSAgap
 
 ![](./fig/llm-augmented-mtr-integration-module.jpg)
 
+# Reproducibility notes
+
+- For new per-sample LLM responses, use the [offline aggregation script](docs/prompt_docs/README.md#4-aggregate-saved-responses-offline) before `format_convert.py`.
+- The historical 20% checkpoint is not yet verified against the current decoder or Table III. Read the [compatibility note](docs/model_docs/README.md#released-checkpoint-compatibility) before evaluation.
+
 # Get Start
 
 ## LLM-Augmented Propmt

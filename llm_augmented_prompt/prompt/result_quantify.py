@@ -1,5 +1,6 @@
 import base64
 import json
+from pathlib import Path
 import requests
 import os
 import ast
@@ -22,17 +23,17 @@ def encode_image(image_path):
 def main(args):
 	# key from openai
 	api_key_list = ["sk-*****"]
-	api_key = api_key_list[key_list - 1]
-
 	batch_tag, batch_size, key_list, output_name = args.batch_tag, args.batch_size, args.key_list, args.output_name
+	api_key = api_key_list[key_list - 1]
 	if batch_tag == 0:
 		print('batch_tag must start from 1.')
 		return 
 
-	file_path = 'LLM-Augmented-MTR/llm_augmented_prompt/data/samples'
-	response_dir = 'LLM-Augmented-MTR/llm_augmented_prompt/prompt/output/' + output_name
-	prompt_path = "LLM-Augmented-MTR/llm_augmented_prompt/data/text_prompt.txt"
-	error_dir = 'LLM-Augmented-MTR/llm_augmented_prompt/prompt/output' + + output_name + '/info'
+	prompt_root = Path(__file__).resolve().parents[1]
+	file_path = prompt_root / 'data/samples'
+	response_dir = prompt_root / 'prompt/output' / output_name
+	prompt_path = prompt_root / 'data/text_prompt.txt'
+	error_dir = os.path.join(response_dir, 'info')
 	error_path = error_dir + '/error_image_' + output_name + '.txt'
 	os.makedirs(response_dir, exist_ok=True)
 	os.makedirs(error_dir, exist_ok=True)

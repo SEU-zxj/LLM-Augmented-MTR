@@ -64,6 +64,39 @@ tqdm
 python setup.py develop
 ```
 
+# Released checkpoint compatibility
+
+The released historical 20% checkpoint has been reported to contain
+`motion_decoder.intention_hint_hand_encode_align_layer` and
+`motion_decoder.intention_hint_decoder`, whereas this public decoder uses
+`motion_decoder.context_proj_layer`. The author rewrote the public implementation after the original experiments.
+The uploaded historical checkpoint belongs to an earlier implementation. The
+original experimental implementation cannot currently be located, and no matched
+checkpoint for the rewritten implementation is currently provided. The archived
+experiment's correspondence to Table III and the full evaluation recipe cannot
+currently be verified. A matched legacy source/config, context encoding and
+validation split are not available as a verified package. See [issue #4](https://github.com/SEU-zxj/LLM-Augmented-MTR/issues/4) and
+[issue #7](https://github.com/SEU-zxj/LLM-Augmented-MTR/issues/7).
+The loader now rejects this known legacy/current-decoder combination before
+filtering parameters. This guard does not restore the legacy model.
+
+Do not use a partial/non-strict load as evidence of reproduction: missing context
+weights leave a different model. The reported historical evaluation subset and
+per-class metrics also need verification; this checkpoint is not currently
+verified as the exact Table III checkpoint. The scripts below describe the public
+pipeline, not a verified recipe for that legacy checkpoint.
+
+To export a local checkpoint's tensor names and shapes without running inference:
+
+```bash
+python tools/inspect_checkpoint.py /path/to/checkpoint_epoch_29.pth --output checkpoint.structure.json
+```
+
+Run from `llm_augmented_mtr` in a current PyTorch environment. The report does not
+recover the forward computation or prove evaluation compatibility. Training the
+rewritten implementation is a separate experiment, with no validated claim of
+identical or improved metrics.
+
 # 3. Train and Eval
 
 Before train and eval our model, first make sure you set the right `DATA_DIR` in configuration files in `LLM_integrate/tools/cfgs` and `tools/cfgs`.
@@ -160,6 +193,10 @@ You can know the best checkpoint from `best_eval_record.txt` in the training out
 
 **Step 1.** Convert the raw data provided by LLM to formatted file
 
+If starting from your own per-TC-map responses, first run the
+[aggregation step](../prompt_docs/README.md#4-aggregate-saved-responses-offline).
+The released `add_result_*.json` files are already aggregated.
+
 We use LLM to generate context data for 14,000 agents in WOMD validation set (in the folder `LLM_output/raw_data`). At first, we need to convert its format so that the dataloader can load corresponding data in the WOMD.
 
 ```bash
@@ -169,8 +206,8 @@ python LLM_output/format_convert.py
 
 After excute the python script, two file will generate:
 
-- `LLM_output/info_file/llm_used_dataset_info.py`: the info file for dataloader.
-- `LLM_output/context_file/llm_output_context.py`: context file for our later retrieval usage.
+- `LLM_output/info_file/llm_used_dataset_info.pkl`: the info file for dataloader.
+- `LLM_output/context_file/llm_output_context.pkl`: context file for our later retrieval usage.
 
 **Step 2.** Generate embeddings (feature vectors) for those data with context information
 

@@ -7,18 +7,20 @@
 # 4. generate context file
 # ===> output: 1) info file and 2) context file
 
+import argparse
 import json
+from pathlib import Path
 import os
 import pickle
 from tqdm import tqdm
 import data_cleaning_dict
 
 
-def generate_info_file(llm_output_dict, cur_dir_name):
+def generate_info_file(llm_output_dict, cur_dir_name, validation_set_path):
     print("===> Begin generate info file!")
-    validation_set_path = "llm_augmented_mtr/data/waymo/mtr_processed/processed_scenarios_validation"
     info_file_save_path = os.path.join(cur_dir_name, "info_file", "llm_used_dataset_info.pkl")
     
+    os.makedirs(os.path.dirname(info_file_save_path), exist_ok=True)
     info_data = []
     for scenario_id, context_data in tqdm(llm_output_dict.items()):
         track_indexes = context_data["track_indexes"]
@@ -60,20 +62,29 @@ def generate_info_file(llm_output_dict, cur_dir_name):
 def generate_context_file(llm_output_dict, cur_dir_name):
     print("===> Begin generate context file")
     context_file_save_path = os.path.join(cur_dir_name, "context_file", "llm_output_context.pkl")
+    os.makedirs(os.path.dirname(context_file_save_path), exist_ok=True)
     # directly use our merged llm output data
     with open(context_file_save_path, 'wb') as context_file:
         pickle.dump(llm_output_dict, context_file)
     print(f"<=== context file has been saved to {context_file_save_path}")
 
 def main():
-    current_dirname = os.path.dirname(os.path.abspath(__file__))
-    
-    llm_output_filename_list = os.listdir(os.path.join(current_dirname, "raw_data"))
+    script_dir = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(description="Convert scenario aggregates into MTR context/info pickles")
+    parser.add_argument("--raw-data-dir", type=Path, default=script_dir / "raw_data")
+    parser.add_argument("--validation-set-path", type=Path, default=(
+        script_dir.parents[1] / "data/waymo/mtr_processed/processed_scenarios_validation"))
+    parser.add_argument("--output-dir", type=Path, default=script_dir)
+    args = parser.parse_args()
+    current_dirname = str(args.output_dir)
+    llm_output_filename_list = sorted(p.name for p in args.raw_data_dir.glob("*.json"))
+    if not llm_output_filename_list:
+        parser.error("no aggregate JSON files found in " + str(args.raw_data_dir))
     
     llm_output_data_merge = {}
     
     for llm_output_filename in llm_output_filename_list:
-        llm_output_filepath = os.path.join(current_dirname, "raw_data", llm_output_filename)
+        llm_output_filepath = os.path.join(args.raw_data_dir, llm_output_filename)
 
         with open(llm_output_filepath, 'r') as llm_output_file:
             llm_output_data = json.load(llm_output_file)
@@ -114,7 +125,7 @@ def main():
     # you can see an example info file in /info_file/info_example.txt
     
     # 3. generate info file via scenario_id and track_index_to_predict
-    generate_info_file(llm_output_data_merge, current_dirname)
+    generate_info_file(llm_output_data_merge, current_dirname, args.validation_set_path)
     
     # 4. generate context file
     generate_context_file(llm_output_data_merge, current_dirname)
